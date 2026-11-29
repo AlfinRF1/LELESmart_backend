@@ -1,17 +1,58 @@
+from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 
 app = FastAPI()
+
+# Izinkan akses dari Flutter (Web/Mobile) tanpa kendala CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Zona waktu WIB (UTC+7) agar timestamp di Railway sesuai waktu Nganjuk/Indonesia
+WIB = timezone(timedelta(hours=7))
 
 state = {
     "capture_pending": False,
     "paranet_status": "BUKA",
-    "last_cam_status": "IDLE"
+    "last_cam_status": "IDLE",
+    "s3_command": "NONE"  # Antrean perintah manual dari Flutter ke ESP32-S3 (PAKAN / BUKA / TUTUP / AUTO)
 }
+
+sensor_data = {
+    "suhu": 28.0,
+    "cahaya_lux": 0.0,
+    "amonia_ppm": 0.5,
+    "heater": "OFF",
+    "paranet": "BUKA",
+    "status_amonia": "AMAN",
+    "decision_c45": "Suhu_Normal (Heater_OFF) | Amonia_Rendah | Paranet_OFF",
+    "updated_at": None
+}
+
+class SensorPayload(BaseModel):
+    suhu: float
+    cahaya_lux: float
+    amonia_ppm: float
+    heater: str
+    paranet: str
+    status_amonia: str
+    decision_c45: str
 
 @app.get("/")
 def home():
-    return {"status": "LELESmart Bridge Online", "state": state}
+    return {
+        "status": "LELESmart Bridge Online",
+        "state": state,
+        "sensor": sensor_data
+    }
+
+# ===================== ENDPOINT ESP32-CAM & FLUTTER (EXISTING) =====================
 
 # Dipanggil oleh Flutter saat tombol Jepret dipencet
 @app.post("/trigger", response_class=PlainTextResponse)
@@ -28,6 +69,7 @@ async def set_paranet(request: Request):
         state["paranet_status"] = "TUTUP"
     else:
         state["paranet_status"] = "BUKA"
+    sensor_data["paranet"] = state["paranet_status"]
     return f"PARANET_{state['paranet_status']}"
 
 # Dipanggil ESP32-CAM tiap 3 detik untuk cek perintah
@@ -50,3 +92,38 @@ async def update_cam_status(request: Request):
 @app.get("/status", response_class=PlainTextResponse)
 def get_cam_status():
     return state["last_cam_status"]
+
+# ===================== ENDPOINT SENSOR REALTIME & KONTROL ESP32-S3 =====================
+
+# Dipanggil ESP32-S3 setiap 5 detik untuk kirim data sensor & keputusan C4.5
+@app.post("/sensor")
+def update_sensor_data(payload: SensorPayload):
+    sensor_data.update(payload.model_dump())
+    sensor_data["paranet"] = state["paranet_status"]
+    sensor_data["updated_at"] = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S WIB")
+    return {"status": "OK", "data": sensor_data}
+
+# Dipanggil Flutter secara berkala (tiap 3-4 detik) untuk monitoring realtime
+@app.get("/status-kolam")
+def get_status_kolam():
+    return {
+        **sensor_data,
+        "paranet": state["paranet_status"],
+        "cam_status": state["last_cam_status"]
+    }
+
+# Opsional: Dipanggil Flutter saat tombol Pakan / Buka / Tutup / Auto dipencet
+@app.post("/s3-command", response_class=PlainTextResponse)
+async def set_s3_command(request: Request):
+    cmd = (await request.body()).decode().strip().upper()
+    if cmd in ["PAKAN", "BUKA", "TUTUP", "AUTO", "STOP"]:
+        state["s3_command"] = cmd
+        return f"QUEUED_{cmd}"
+    return "INVALID_CMD"
+
+# Opsional: Dipanggil ESP32-S3 untuk mengambil perintah manual dari Flutter
+@app.get("/s3-check", response_class=PlainTextResponse)
+def check_s3_command():
+    cmd = state["s3_command"]
+    state["s3_command"] = "NONE"
+    return cmd
