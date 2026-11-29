@@ -122,8 +122,14 @@ def get_status_kolam():
 @app.post("/s3-command", response_class=PlainTextResponse)
 async def set_s3_command(request: Request):
     cmd = (await request.body()).decode().strip().upper()
-    if cmd in ["PAKAN", "BUKA", "TUTUP", "AUTO", "STOP"]:
+    if cmd in ["PAKAN_MANUAL", "PAKAN", "BUKA", "TUTUP", "AUTO", "STOP"]:
         state["s3_command"] = cmd
+        if cmd == "BUKA":
+            state["paranet_status"] = "BUKA"
+            sensor_data["paranet"] = "BUKA"
+        elif cmd == "TUTUP":
+            state["paranet_status"] = "TUTUP"
+            sensor_data["paranet"] = "TUTUP"
         return f"QUEUED_{cmd}"
     return "INVALID_CMD"
 
