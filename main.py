@@ -20,13 +20,8 @@ app.add_middleware(
 WIB = timezone(timedelta(hours=7))
 
 # ==================== KONFIGURASI FIREBASE REALTIME DATABASE ====================
-# Ganti dengan URL Realtime Database milikmu (TANPA garis miring "/" di akhir)
-FIREBASE_DB_URL = os.getenv(
-    "FIREBASE_DB_URL",
-    "https://lelesmart-iot-default-rtdb.asia-southeast1.firebasedatabase.app",
-).rstrip("/")
-
-last_logged_hour_key: Optional[str] = None  # Contoh: "2026-11-30_11"
+FIREBASE_DB_URL = os.getenv("FIREBASE_DB_URL", "").rstrip("/")
+last_logged_hour_key: Optional[str] = None  # Contoh: "2026-11-30_12"
 
 
 def now_dt() -> datetime:
@@ -39,7 +34,8 @@ def now_wib() -> str:
 
 def firebase_put(path: str, data: dict):
     """Menyimpan/menimpa data pada node spesifik di Firebase RTDB."""
-    if not FIREBASE_DB_URL or "lelesmart-iot-default-rtdb" in FIREBASE_DB_URL and os.getenv("FIREBASE_DB_URL") is None and FIREBASE_DB_URL.endswith("firebasedatabase.app") is False:
+    if not FIREBASE_DB_URL:
+        print("[FIREBASE SKIP] Variable FIREBASE_DB_URL belum diset di Railway.")
         return
     try:
         url = f"{FIREBASE_DB_URL}/{path}.json"
@@ -52,6 +48,9 @@ def firebase_put(path: str, data: dict):
 
 def firebase_post(path: str, data: dict):
     """Menambahkan entry baru dengan auto-generated key ke Firebase RTDB."""
+    if not FIREBASE_DB_URL:
+        print("[FIREBASE SKIP] Variable FIREBASE_DB_URL belum diset di Railway.")
+        return
     try:
         url = f"{FIREBASE_DB_URL}/{path}.json"
         res = requests.post(url, json=data, timeout=6)
@@ -63,6 +62,8 @@ def firebase_post(path: str, data: dict):
 
 def firebase_get(path: str, limit_last: int = 24):
     """Mengambil N riwayat terakhir berdasarkan key dari Firebase RTDB."""
+    if not FIREBASE_DB_URL:
+        return {}
     try:
         url = f'{FIREBASE_DB_URL}/{path}.json?orderBy="$key"&limitToLast={limit_last}'
         res = requests.get(url, timeout=6)
@@ -71,8 +72,7 @@ def firebase_get(path: str, limit_last: int = 24):
     except Exception as e:
         print(f"[FIREBASE GET ERROR] {path}: {e}")
     return {}
-
-
+    
 # ==================== STATE GLOBAL KOLAM & AKTUATOR (ESP32-S3) ====================
 kolam_state = {
     "suhu": 27.5,
