@@ -80,7 +80,7 @@ kolam_state = {
     "amonia_ppm": 1.80,
     "heater": "OFF",
     "paranet": "TUTUP",
-    "decision_c45": "Menunggu data pertama dari ESP32-S3...",
+    "ringkasan": "Menunggu data pertama dari ESP32-S3...",
     "updated_at": "Menunggu sensor...",
 }
 
